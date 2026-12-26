@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Kenneth Chess" />
+  <title>Kenneth's Chess Coach</title>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #e2e8f0;
+      --accent: #4f46e5;
+      --focus-ring: #4f46e5;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      height: 100%;
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang HK", "PingFang TC", "Noto Sans TC", "Segoe UI", sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: max(env(safe-area-inset-top, 16px), 16px) 16px max(env(safe-area-inset-bottom, 16px), 16px);
+      overflow-x: clip;
+    }
+    .card {
+      width: 100%;
+      max-width: 420px;
+      background: var(--card);
+      border: 1.5px solid var(--border);
+      border-radius: 20px;
+      padding: 28px 24px;
+      text-align: center;
+      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.08);
+    }
+    .spinner {
+      width: 42px;
+      height: 42px;
+      margin: 0 auto 16px;
+      border-radius: 50%;
+      border: 3.5px solid #e2e8f0;
+      border-top-color: var(--accent);
+      animation: spin 0.85s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    h1 { font-size: 1.15rem; font-weight: 800; margin-bottom: 6px; }
+    p { font-size: 0.9rem; color: var(--muted); line-height: 1.5; }
+    .status { margin-top: 12px; font-size: 0.82rem; font-weight: 600; color: var(--accent); }
+    .panel { display: none; margin-top: 18px; text-align: left; }
+    .panel.show { display: block; }
+    label { display: block; font-size: 0.8rem; font-weight: 700; color: var(--text); margin-bottom: 6px; }
+    input[type="url"] {
+      width: 100%;
+      min-height: 44px;
+      padding: 10px 12px;
+      border: 1.5px solid var(--border);
+      border-radius: 12px;
+      font-size: 0.88rem;
+      margin-bottom: 10px;
+    }
+    button {
+      width: 100%;
+      min-height: 44px;
+      border: none;
+      border-radius: 12px;
+      background: var(--accent);
+      color: #ffffff;
+      font-size: 0.92rem;
+      font-weight: 800;
+      cursor: pointer;
+      touch-action: manipulation;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      transition: transform 0.12s ease, opacity 0.15s ease;
+    }
+    button:active { transform: translateY(1px) scale(0.985); }
+    button.secondary {
+      margin-top: 8px;
+      background: #f1f5f9;
+      color: #334155;
+      border: 1px solid #cbd5e1;
+    }
+    button:focus-visible, input:focus-visible {
+      outline: 2.5px solid var(--focus-ring);
+      outline-offset: 2px;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .spinner { animation: none; border-color: var(--accent); }
+      * { transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <main class="card" role="main">
+    <div id="spinner" class="spinner" aria-hidden="true"></div>
+    <h1>Kenneth's Chess Coach</h1>
+    <p>Auto-Updating Drive Loader</p>
+    <div id="status" class="status">Loading latest version from Google Drive…</div>
+
+    <div id="setup-panel" class="panel">
+      <label for="api-url-input">Apps Script Web App URL (One-Time Setup)</label>
+      <input id="api-url-input" type="url" placeholder="https://script.google.com/macros/s/.../exec" />
+      <button id="btn-save-url" type="button">Save &amp; Launch Game</button>
+    </div>
+
+    <div id="retry-panel" class="panel">
+      <button id="btn-retry" type="button">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+        Retry Connection
+      </button>
+      <button id="btn-offline" type="button" class="secondary" style="display:none;">Open Saved Offline Copy</button>
+    </div>
+  </main>
+
+  <script>
+    (function () {
+      var DEFAULT_API_URL = '';
+      var EXTRA_QUERY = '';
+      var CACHE_KEY = 'kenneth_chess_cached_html_v1';
+      var URL_KEY = 'kenneth_chess_loader_api_url_v1';
+      var APP_URL_KEY = 'kenneth_chess_webapp_url';
+      var TIMEOUT_MS = 10000;
+
+      var statusEl = document.getElementById('status');
+      var spinnerEl = document.getElementById('spinner');
+      var retryPanel = document.getElementById('retry-panel');
+      var setupPanel = document.getElementById('setup-panel');
+      var offlineBtn = document.getElementById('btn-offline');
+      var urlInput = document.getElementById('api-url-input');
+
+      function getSavedApiUrl() {
+        try { return (localStorage.getItem(URL_KEY) || '').trim(); } catch (e) { return ''; }
+      }
+      function saveApiUrl(u) {
+        try {
+          localStorage.setItem(URL_KEY, u);
+          localStorage.setItem(APP_URL_KEY, JSON.stringify(u));
+        } catch (e) {}
+      }
+
+      function getQueryParam(name) {
+        try {
+          var params = new URLSearchParams(window.location.search);
+          return (params.get(name) || '').trim();
+        } catch (e) {
+          return '';
+        }
+      }
+
+      function getCachedHtml() {
+        try { return localStorage.getItem(CACHE_KEY) || ''; } catch (e) { return ''; }
+      }
+
+      function saveCachedHtml(html) {
+        try { localStorage.setItem(CACHE_KEY, html); } catch (e) {}
+      }
+
+      function bootHtml(html) {
+        document.open();
+        document.write(html);
+        document.close();
+      }
+
+      function showError(msg) {
+        spinnerEl.style.display = 'none';
+        statusEl.textContent = msg;
+        retryPanel.classList.add('show');
+        if (getCachedHtml()) {
+          offlineBtn.style.display = 'inline-flex';
+        }
+      }
+
+      function resolveApiUrl() {
+        var fromQuery = getQueryParam('api');
+        if (fromQuery && fromQuery.indexOf('https://script.google.com/') === 0) {
+          saveApiUrl(fromQuery);
+          return fromQuery;
+        }
+        if (DEFAULT_API_URL) { saveApiUrl(DEFAULT_API_URL); return DEFAULT_API_URL; }
+        return getSavedApiUrl();
+      }
+
+      function fetchLatest(apiUrl) {
+        spinnerEl.style.display = 'block';
+        retryPanel.classList.remove('show');
+        setupPanel.classList.remove('show');
+        statusEl.textContent = 'Checking Google Drive for the latest version…';
+
+        var cbName = '__driveLoaderCb_' + Date.now() + '_' + Math.floor(Math.random() * 10000);
+        var settled = false;
+        var scriptEl = document.createElement('script');
+
+        var timer = setTimeout(function () {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          var cached = getCachedHtml();
+          if (cached) {
+            bootHtml(cached);
+          } else {
+            showError('Connection timed out. Tap Retry when online.');
+          }
+        }, TIMEOUT_MS);
+
+        function cleanup() {
+          clearTimeout(timer);
+          try { delete window[cbName]; } catch (e) { window[cbName] = undefined; }
+          if (scriptEl && scriptEl.parentNode) scriptEl.parentNode.removeChild(scriptEl);
+        }
+
+        window[cbName] = function (res) {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          if (res && res.ok && res.html && res.html.length > 500) {
+            saveCachedHtml(res.html);
+            bootHtml(res.html);
+          } else {
+            var cached = getCachedHtml();
+            if (cached) {
+              bootHtml(cached);
+            } else {
+              showError((res && res.error) ? res.error : 'Could not load index.html from Drive.');
+            }
+          }
+        };
+
+        scriptEl.onerror = function () {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          var cached = getCachedHtml();
+          if (cached) {
+            bootHtml(cached);
+          } else {
+            showError('Network unavailable. Check Wi-Fi or redeploy Apps Script.');
+          }
+        };
+
+        var sep = apiUrl.indexOf('?') === -1 ? '?' : '&';
+        scriptEl.src = apiUrl + sep + 'action=get_html' + (EXTRA_QUERY ? '&' + EXTRA_QUERY : '') + '&callback=' + encodeURIComponent(cbName) + '&_ts=' + Date.now();
+        document.head.appendChild(scriptEl);
+      }
+
+      document.getElementById('btn-retry').addEventListener('click', function () {
+        var u = resolveApiUrl();
+        if (u) fetchLatest(u);
+      });
+
+      offlineBtn.addEventListener('click', function () {
+        var cached = getCachedHtml();
+        if (cached) bootHtml(cached);
+      });
+
+      document.getElementById('btn-save-url').addEventListener('click', function () {
+        var val = (urlInput.value || '').trim();
+        if (val.indexOf('https://script.google.com/') !== 0) {
+          statusEl.textContent = 'Please paste a valid https://script.google.com/macros/s/.../exec URL.';
+          return;
+        }
+        saveApiUrl(val);
+        fetchLatest(val);
+      });
+
+      var activeUrl = resolveApiUrl();
+      if (!activeUrl) {
+        spinnerEl.style.display = 'none';
+        statusEl.textContent = 'Paste your Kenneth Chess Apps Script Web App URL once to enable automatic Drive updates.';
+        setupPanel.classList.add('show');
+      } else {
+        fetchLatest(activeUrl);
+      }
+    })();
+  </script>
+</body>
+</html>
